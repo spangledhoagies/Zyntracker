@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zyn Tracker Pro</title>
+<style>
+body { font-family: sans-serif; padding: 20px; }
+button, input { padding: 12px; font-size: 18px; margin: 10px 0; width: 100%; }
+#count { font-size: 36px; text-align: center; margin: 20px 0; }
+.log-entry { padding: 8px 0; border-bottom: 1px solid #ccc; }
+h3 { margin-top: 30px; }
+canvas { width: 100%; height: 300px; }
+</style>
+</head>
+<body>
+<h2>Zyn Usage Tracker Pro</h2>
+
+<div id="count">0</div>
+
+<label>Select Date</label>
+<input type="date" id="dateInput">
+
+<label>Select Time</label>
+<input type="time" id="timeInput">
+
+<button onclick="addZyn()">Add Zyn Entry</button>
+<button onclick="resetAll()">Reset All</button>
+<button onclick="exportCSV()">Export CSV</button>
+
+<h3>Daily Summary</h3>
+<div id="dailySummary"></div>
+
+<h3>Monthly Calendar</h3>
+<div id="calendar"></div>
+
+<h3>Usage Chart</h3>
+<canvas id="chart"></canvas>
+
+<h3>Log</h3>
+<div id="log"></div>
+
+<script>
+function load() {
+    let count = localStorage.getItem('zynCount');
+    if (!count) count = 0;
+    document.getElementById('count').innerText = count;
+
+    let logs = JSON.parse(localStorage.getItem('zynLogs') || '[]');
+    renderLogs(logs);
+    renderDailySummary(logs);
+    renderCalendar(logs);
+    renderChart(logs);
+}
+
+function addZyn() {
+    let date = document.getElementById('dateInput').value;
+    let time = document.getElementById('timeInput').value;
+
+    if (!date || !time) {
+        alert('Please select both date and time.');
+        return;
+    }
+
+    let count = parseInt(localStorage.getItem('zynCount') || '0') + 1;
+    localStorage.setItem('zynCount', count);
+    document.getElementById('count').innerText = count;
+
+    let logs = JSON.parse(localStorage.getItem('zynLogs') || '[]');
+    logs.push({ date: date, time: time });
+    localStorage.setItem('zynLogs', JSON.stringify(logs));
+
+    renderLogs(logs);
+    renderDailySummary(logs);
+    renderCalendar(logs);
+    renderChart(logs);
+}
+
+function resetAll() {
+    if (confirm('Reset everything?')) {
+        localStorage.setItem('zynCount', 0);
+        localStorage.setItem('zynLogs', JSON.stringify([]));
+        document.getElementById('count').innerText = 0;
+        document.getElementById('log').innerHTML = '';
+        load();
+    }
+}
+
+function renderLogs(logs) {
+    let container = document.getElementById('log');
+    container.innerHTML = '';
+    logs.forEach((entry, index) => {
+        let div = document.createElement('div');
+        div.className = 'log-entry';
+        div.innerText = (index+1) + ". " + entry.date + " — " + entry.time;
+        container.appendChild(div);
+    });
+}
+
+function renderDailySummary(logs) {
+    let summary = {};
+    logs.forEach(l => {
+        summary[l.date] = (summary[l.date] || 0) + 1;
+    });
+
+    let container = document.getElementById('dailySummary');
+    container.innerHTML = '';
+
+    Object.keys(summary).sort().forEach(date => {
+        let div = document.createElement('div');
+        div.innerText = date + ": " + summary[date] + " Zyns";
+        container.appendChild(div);
+    });
+}
+
+function renderCalendar(logs) {
+    let container = document.getElementById('calendar');
+    container.innerHTML = '';
+
+    let summary = {};
+    logs.forEach(l => {
+        summary[l.date] = (summary[l.date] || 0) + 1;
+    });
+
+    let now = new Date();
+    let year = now.getFullYear();
+    let month = now.getMonth();
+
+    let firstDay = new Date(year, month, 1).getDay();
+    let daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    let html = "<table border='1' width='100%' style='text-align:center; font-size:18px;'>";
+    html += "<tr><th>Sun</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th></tr><tr>";
+
+    for (let i = 0; i < firstDay; i++) html += "<td></td>";
+
+    for (let day = 1; day <= daysInMonth; day++) {
+        let dateStr = year + "-" + String(month+1).padStart(2,'0') + "-" + String(day).padStart(2,'0');
+        html += "<td>" + day + "<br><small>" + (summary[dateStr] || "") + "</small></td>";
+        if ((day + firstDay) % 7 === 0) html += "</tr><tr>";
+    }
+
+    html += "</tr></table>";
+    container.innerHTML = html;
+}
+
+function renderChart(logs) {
+    let summary = {};
+    logs.forEach(l => {
+        summary[l.date] = (summary[l.date] || 0) + 1;
+    });
+
+    let dates = Object.keys(summary).sort();
+    let values = dates.map(d => summary[d]);
+
+    let canvas = document.getElementById("chart");
+    let ctx = canvas.getContext("2d");
+
+    canvas.width = canvas.offsetWidth;
+    canvas.height = 300;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.beginPath();
+
+    let maxVal = Math.max(...values, 1);
+    let xStep = canvas.width / (dates.length || 1);
+
+    values.forEach((v, i) => {
+        let x = i * xStep;
+        let y = canvas.height - (v / maxVal * canvas.height);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    });
+
+    ctx.stroke();
+}
+
+function exportCSV() {
+    let logs = JSON.parse(localStorage.getItem('zynLogs') || '[]');
+    let csv = "Date,Time\n";
+
+    logs.forEach(entry => {
+        csv += entry.date + "," + entry.time + "\n";
+    });
+
+    let blob = new Blob([csv], { type: "text/csv" });
+    let url = URL.createObjectURL(blob);
+
+    let a = document.createElement("a");
+    a.href = url;
+    a.download = "zyn_log.csv";
+    a.click();
+}
+
+load();
+</script>
+</body>
+</html>
